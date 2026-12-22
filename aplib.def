@@ -1,0 +1,24 @@
+LIBRARY aplib
+EXPORTS
+    _aP_workmem_size@4
+    _aP_workmem_size=_aP_workmem_size@4
+    _aP_max_packed_size@4
+    _aP_max_packed_size=_aP_max_packed_size@4
+    _aP_pack@24
+    _aP_pack=_aP_pack@24
+    _aP_depack_asm@8
+    _aP_depack_asm=_aP_depack_asm@8
+    _aP_depack_asm_fast@8
+    _aP_depack_asm_fast=_aP_depack_asm_fast@8
+    _aP_depack_asm_safe@16
+    _aP_depack_asm_safe=_aP_depack_asm_safe@16
+    _aP_crc32@8
+    _aP_crc32=_aP_crc32@8
+    _aPsafe_pack@24
+    _aPsafe_pack=_aPsafe_pack@24
+    _aPsafe_check@4
+    _aPsafe_check=_aPsafe_check@4
+    _aPsafe_get_orig_size@4
+    _aPsafe_get_orig_size=_aPsafe_get_orig_size@4
+    _aPsafe_depack@16
+    _aPsafe_depack=_aPsafe_depack@16
