@@ -278,10 +278,56 @@ static void ap_encode_literal(ap_state *st, const unsigned char *p,
     }
 }
 
+static AP_INLINE int ap_gamma_bits(unsigned int value)
+{
+    unsigned int cost = 0;
+
+    if (value < 2u) {
+        return 100;
+    }
+    value >>= 1;
+    while (value != 0u) {
+        cost += 2u;
+        value >>= 1;
+    }
+    return (int)cost;
+}
+
 static void ap_encode_match(ap_state *st, unsigned int offset,
-                            unsigned int length)
+                            unsigned int length,
+                            const unsigned char *match_src,
+                            unsigned int match_pos)
 {
     if (st->mode != 0) {
+        if (offset == st->last_off && length >= 3u) {
+            unsigned int adj = length;
+            int direct_cost;
+            int split_cost;
+            if (offset < 0x80u && length < 4u) {
+                direct_cost = 11;
+            } else {
+                if (offset >= 0x80u) {
+                    if (offset >= 0x500u) {
+                        --adj;
+                    }
+                    if (offset >= 0x7D00u) {
+                        --adj;
+                    }
+                } else {
+                    adj = length - 2u;
+                }
+                direct_cost = 2 + ap_gamma_bits((offset >> 8) + 2u) +
+                              8 + ap_gamma_bits(adj);
+            }
+            split_cost = (int)ap_literal_cost(match_src, match_pos, 1u) +
+                         4 + ap_gamma_bits(length - 1u);
+            if (split_cost < direct_cost) {
+                ap_encode_literal(st, match_src, match_pos);
+                ap_encode_match(st, offset, length - 1u,
+                                match_src + 1, match_pos + 1u);
+                return;
+            }
+        }
         if (offset < 0x80u && length < 4u) {
             AP_PUTBIT(st, 1);
             AP_PUTBIT(st, 1);
@@ -368,22 +414,26 @@ static void ap_find_match(ap_state *st, ap_match *out,
             unsigned int *row;
             unsigned int b1;
 
-            if (pos + 92160u <= pos) {
+            if (pos + 155647u <= pos) {
                 idx = 0;
             } else if (pos <= floor_pos) {
-                idx = pos - floor_pos + 92160u;
+                idx = pos - floor_pos + 155647u;
             } else {
                 idx = pos - floor_pos;
             }
 
-            row = st->head[*ip];
-            b1 = ip[1];
+            {
+                unsigned int h = ((((unsigned int)*ip << 8) |
+                                   (unsigned int)ip[1]) * 2654435761u) >> 19;
+                row = st->head[h >> 8];
+                b1 = h & 0xFFu;
+            }
             nxt[idx] = row[b1];
             row[b1] = pos;
 
             ++pos;
             ++ip;
-            if (pos - floor_pos > 92160u) {
+            if (pos - floor_pos > 155647u) {
                 floor_pos = pos - 1u;
             }
         }
@@ -392,24 +442,55 @@ static void ap_find_match(ap_state *st, ap_match *out,
         st->insert_pos = ip;
     }
 
-    if (max_length > 0x16700u) {
-        max_length = 0x16700u;
+    if (max_length > 0x00FFFFFFu) {
+        max_length = 0x00FFFFFFu;
     } else if (max_length <= 1u) {
         out->offset = 0;
         out->length = 0;
         return;
     }
 
-    node = st->head[cur[0]][cur[1]];
+    {
+        unsigned int rl = 0;
+        if (st->last_off != 0u && st->last_off != 0xFFFFFFFFu &&
+            st->last_off <= max_offset && max_length >= 2u) {
+            const unsigned char *rc = cur - st->last_off;
+            while (rl < max_length && rc[rl] == cur[rl]) {
+                ++rl;
+            }
+            if (rl < 2u) {
+                rl = 0;
+            }
+        }
+        if (rl >= 2u) {
+            int valid = (st->mode == 0 || rl >= 3u);
+            if (valid) {
+                int rep_cost = ap_match_cost(st, st->last_off, rl);
+                if (best_length == 0u ||
+                    (int)rl * 13 - 2 * rep_cost >
+                    (int)best_length * 13 -
+                    2 * ap_match_cost(st, best_offset, best_length)) {
+                    best_offset = st->last_off;
+                    best_length = rl;
+                }
+            }
+        }
+    }
+
+    {
+        unsigned int h = ((((unsigned int)cur[0] << 8) |
+                           (unsigned int)cur[1]) * 2654435761u) >> 19;
+        node = st->head[h >> 8][h & 0xFFu];
+    }
     if (node == 0) {
-        out->offset = 0;
-        out->length = 0;
+        out->offset = best_offset;
+        out->length = best_length;
         return;
     }
 
     cand = st->base_m1 + node;
-    if (max_offset > 0x16700u) {
-        max_offset = 0x16700u;
+    if (max_offset > 0x25EFFu) {
+        max_offset = 0x25EFFu;
     }
 
     while (cand >= cur) {
@@ -417,10 +498,10 @@ static void ap_find_match(ap_state *st, ap_match *out,
         if (node == 0) {
             break;
         }
-        if (node + 92160u <= st->pos) {
+        if (node + 155647u <= st->pos) {
             next = 0;
         } else if (node <= st->floor_pos) {
-            next = node - st->floor_pos + 92160u;
+            next = node - st->floor_pos + 155647u;
         } else {
             next = node - st->floor_pos;
         }
@@ -440,8 +521,9 @@ static void ap_find_match(ap_state *st, ap_match *out,
             break;
         }
 
-        if (cand[best_length] == cur[best_length] ||
-            offset == st->last_off) {
+        if (cand[0] == cur[0] && cand[1] == cur[1] &&
+            (cand[best_length] == cur[best_length] ||
+             offset == st->last_off)) {
             unsigned int len = 2u;
 
             if (max_length > 2u) {
@@ -483,10 +565,10 @@ static void ap_find_match(ap_state *st, ap_match *out,
 next_node:
         {
             unsigned int next;
-            if (node + 92160u <= st->pos) {
+            if (node + 155647u <= st->pos) {
                 next = 0;
             } else if (node <= st->floor_pos) {
-                next = node - st->floor_pos + 92160u;
+                next = node - st->floor_pos + 155647u;
             } else {
                 next = node - st->floor_pos;
             }
@@ -563,8 +645,8 @@ static unsigned int ap_pack_internal(ap_state *st,
 
     st->next = (unsigned int *)workmem;
     {
-        unsigned int *base = st->next + 92166u;
-        for (i = 0; i < 256u; ++i) {
+        unsigned int *base = st->next + 155648u;
+        for (i = 0; i < 32u; ++i) {
             st->head[i] = base;
             for (j = 0; j < 256u; ++j) {
                 base[j] = 0;
@@ -696,7 +778,7 @@ L_68:
                          (v89 >= 32000u && v7 == 3u))) {
                         goto L_88;
                     }
-                    ap_encode_match(st, v89, v7);
+                    ap_encode_match(st, v89, v7, (const unsigned char *)v78, v19 - v7);
                 }
                 v7 = 0u;
             }
@@ -723,7 +805,7 @@ L_92:
                 v19 = v93;
             }
 
-            ap_encode_match(st, v87, v23);
+            ap_encode_match(st, v87, v23, st->src, v93);
             st->src += v23;
             v19 = v23 + v19 - 1u;
             goto L_112;
@@ -766,7 +848,7 @@ L_113:
                     } while (v7 != 0u);
                     v78 = v70;
                 } else {
-                    ap_encode_match(st, v89, v7);
+                    ap_encode_match(st, v89, v7, (const unsigned char *)v78, v19 - v7);
                     v7 = 0u;
                 }
             }
@@ -795,7 +877,7 @@ L_113:
                                 v7--;
                             } while (v7 != 0u);
                         } else {
-                            ap_encode_match(st, v89, v7);
+                            ap_encode_match(st, v89, v7, (const unsigned char *)v78, v19 - v7);
                         }
                     }
                 }

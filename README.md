@@ -47,15 +47,21 @@ resulting `appack.exe` depends only on `KERNEL32.dll`.
   - `aP_depack_asm`, `aP_depack_asm_fast`, `aP_depack_asm_safe`
   - `aP_crc32`
   - `aPsafe_pack`, `aPsafe_check`, `aPsafe_get_orig_size`, `aPsafe_depack`
-- Compression uses the same match finder and bitstream format as 1.1.1, with
-  the progress callback invoked every 4096 main-loop iterations.
+- Compression uses the same aPLib bitstream format as 1.1.1, with the progress
+  callback invoked every 4096 main-loop iterations.
 - The 0.44 embedded copyright/integrity checksum block was removed in 1.1.1.
 - `aPsafe_check` rejects a null source pointer.
 - Safe decompression initializes the last offset (`R0`) to `-1`, matching 1.1.1.
-- Compression, decompression, safe header handling, CRC32, callbacks, and error
-  paths match the 1.1.1 DLL.
+- Decompression, safe header handling, CRC32, callbacks, and error paths match
+  the 1.1.1 DLL.
 - Hot paths use macro-inlined bit readers/writers and unrolled word-sized match
   copies to avoid most helper-call and byte-loop overhead.
+- Compression ratio tuning keeps the same 640 KiB workmem size but uses it
+  across the whole workmem buffer: a 13-bit hashed bucket table and a ~152 KiB
+  search window, extended match lengths up to 16 MiB, direct repeat-offset
+  candidates, and literal+rep-match splitting when it saves bits.
+- Produced streams remain standard aPLib streams and cross-decompress with the
+  original 1.1.1 DLL.
 
 ## Verification
 
@@ -63,9 +69,15 @@ The rebuilt DLL was differentially tested against the original `aplib.dll`:
 
 - Export table names match all 22 original exports.
 - No CRT/import dependencies were introduced.
-- Packed byte streams and internal workmem match the original for multiple
-  input sizes and data patterns.
+- Compressed streams from the reconstruction decompress identically with the
+  original 1.1.1 `aP_depack_asm`, `aP_depack_asm_fast`,
+  `aP_depack_asm_safe`, and `aPsafe_depack`, including inputs up to 2 MiB and
+  multi-megabyte match lengths.
 - Decompression and safe decompression match on valid, truncated, and fuzzed
   data.
 - Safe pack/check/get-orig-size/depack and callback abort behavior match.
+- Compression ratio measurements improved on repetitive/large-window data
+  (e.g. 500 KiB zero block 36 -> 9 bytes, repeated 160 KiB binary block
+  55,653 -> 34,609 bytes, and ~1.3% smaller on a 670 KiB DLL sample) while
+  remaining stream-compatible.
 - Compiles cleanly under MSVC6 with strict C89 (`/Za`).
