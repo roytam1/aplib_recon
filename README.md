@@ -54,6 +54,8 @@ resulting `appack.exe` depends only on `KERNEL32.dll`.
 - Safe decompression initializes the last offset (`R0`) to `-1`, matching 1.1.1.
 - Compression, decompression, safe header handling, CRC32, callbacks, and error
   paths match the 1.1.1 DLL.
+- Hot paths use macro-inlined bit readers/writers and unrolled word-sized match
+  copies to avoid most helper-call and byte-loop overhead.
 
 ## Verification
 

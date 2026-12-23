@@ -10,6 +10,12 @@
 
 #include <stddef.h>
 
+#if defined(_MSC_VER)
+# define AP_INLINE __inline
+#else
+# define AP_INLINE
+#endif
+
 #ifdef AP_STANDALONE
 # define AP_CALL __cdecl
 #else
@@ -84,41 +90,20 @@ typedef struct ap_state {
     int mode;
 } ap_state;
 
-static void ap_putbit(ap_state *st, int bit)
-{
-    if (st->bitcount-- == 1u) {
-        st->tag = st->dst;
-        st->bitcount = 8u;
-        st->dst++;
-    }
-    if (bit) {
-        *st->tag = (unsigned char)(*st->tag * 2 + 1);
-    } else {
-        *st->tag = (unsigned char)(*st->tag * 2);
-    }
-}
+#define AP_PUTBIT(pst, bitval) do { \
+    if ((pst)->bitcount-- == 1u) { \
+        (pst)->tag = (pst)->dst; \
+        (pst)->bitcount = 8u; \
+        (pst)->dst++; \
+    } \
+    if (bitval) { \
+        *(pst)->tag = (unsigned char)(*(pst)->tag * 2 + 1); \
+    } else { \
+        *(pst)->tag = (unsigned char)(*(pst)->tag * 2); \
+    } \
+} while (0)
 
-static void ap_putbit0(ap_state *st)
-{
-    if (st->bitcount-- == 1u) {
-        st->tag = st->dst;
-        st->bitcount = 8u;
-        st->dst++;
-    }
-    *st->tag = (unsigned char)(*st->tag * 2);
-}
-
-static void ap_putbit1(ap_state *st)
-{
-    if (st->bitcount-- == 1u) {
-        st->tag = st->dst;
-        st->bitcount = 8u;
-        st->dst++;
-    }
-    *st->tag = (unsigned char)(*st->tag * 2 + 1);
-}
-
-static void ap_putgamma(ap_state *st, unsigned int value)
+static AP_INLINE void ap_putgamma(ap_state *st, unsigned int value)
 {
     unsigned int v2 = value;
     unsigned int v3 = value;
@@ -133,52 +118,52 @@ static void ap_putgamma(ap_state *st, unsigned int value)
 
     --count;
     while (count != 0) {
-        ap_putbit(st, (int)(v3 & 1u));
-        ap_putbit(st, 1);
+        AP_PUTBIT(st, (int)(v3 & 1u));
+        AP_PUTBIT(st, 1);
         v3 >>= 1;
         --count;
     }
-    ap_putbit(st, (int)(v3 & 1u));
-    ap_putbit(st, 0);
+    AP_PUTBIT(st, (int)(v3 & 1u));
+    AP_PUTBIT(st, 0);
 }
 
 /* Cost returned by the original 0x401000 helper. */
-static unsigned int ap_gamma_cost(unsigned int value)
-{
-    if (value < 2u) {
-        return 100u;
-    }
-    if (value < 4u) return 2u;
-    if (value < 8u) return 4u;
-    if (value < 16u) return 6u;
-    if (value < 32u) return 8u;
-    if (value < 64u) return 10u;
-    if (value < 128u) return 12u;
-    if (value < 256u) return 14u;
-    if (value < 512u) return 16u;
-    if (value < 1024u) return 18u;
-    if (value < 2048u) return 20u;
-    if (value < 4096u) return 22u;
-    if (value < 0x2000u) return 24u;
-    if (value < 0x4000u) return 26u;
-    if (value < 0x8000u) return 28u;
-    if (value < 0x10000u) return 30u;
-    return 32u;
-}
-
-static int ap_match_cost(ap_state *st, unsigned int offset,
+static AP_INLINE int ap_match_cost(ap_state *st, unsigned int offset,
                          unsigned int length)
 {
     unsigned int v3 = length;
+    unsigned int c1;
+    unsigned int c2;
+    unsigned int v;
 
     if (offset < 0x80u && length < 4u) {
         if (offset != st->last_off) {
             return (offset != 0u) ? 11 : 5;
         }
-        return (int)ap_gamma_cost(length) + 4;
+        v = length;
+        if (v < 2u) {
+            return 104;
+        }
+        c1 = 0;
+        v >>= 1;
+        while (v != 0u) {
+            c1 += 2u;
+            v >>= 1;
+        }
+        return (int)c1 + 4;
     }
     if (offset == st->last_off) {
-        return (int)ap_gamma_cost(length) + 4;
+        v = length;
+        if (v < 2u) {
+            return 104;
+        }
+        c1 = 0;
+        v >>= 1;
+        while (v != 0u) {
+            c1 += 2u;
+            v >>= 1;
+        }
+        return (int)c1 + 4;
     }
     if (offset >= 0x80u) {
         if (offset >= 0x500u) {
@@ -190,11 +175,32 @@ static int ap_match_cost(ap_state *st, unsigned int offset,
     } else {
         v3 = length - 2u;
     }
-    return (int)(ap_gamma_cost((offset >> 8) + 3u) +
-                 ap_gamma_cost(v3) + 10u);
+    v = (offset >> 8) + 3u;
+    if (v < 2u) {
+        c1 = 100u;
+    } else {
+        c1 = 0u;
+        v >>= 1;
+        while (v != 0u) {
+            c1 += 2u;
+            v >>= 1;
+        }
+    }
+    v = v3;
+    if (v < 2u) {
+        c2 = 100u;
+    } else {
+        c2 = 0u;
+        v >>= 1;
+        while (v != 0u) {
+            c2 += 2u;
+            v >>= 1;
+        }
+    }
+    return (int)(c1 + c2 + 10u);
 }
 
-static unsigned int ap_literal_cost(const unsigned char *p,
+static AP_INLINE unsigned int ap_literal_cost(const unsigned char *p,
                                     unsigned int back,
                                     unsigned int count)
 {
@@ -235,13 +241,13 @@ static void ap_encode_literal(ap_state *st, const unsigned char *p,
 
     st->mode = 0;
     if (c == 0) {
-        ap_putbit(st, 1);
-        ap_putbit(st, 1);
-        ap_putbit(st, 1);
-        ap_putbit(st, 0);
-        ap_putbit(st, 0);
-        ap_putbit(st, 0);
-        ap_putbit(st, 0);
+        AP_PUTBIT(st, 1);
+        AP_PUTBIT(st, 1);
+        AP_PUTBIT(st, 1);
+        AP_PUTBIT(st, 0);
+        AP_PUTBIT(st, 0);
+        AP_PUTBIT(st, 0);
+        AP_PUTBIT(st, 0);
         return;
     }
 
@@ -252,23 +258,23 @@ static void ap_encode_literal(ap_state *st, const unsigned char *p,
             --dist;
             ++q;
             if (dist == 0) {
-                ap_putbit(st, 0);
+                AP_PUTBIT(st, 0);
                 *st->dst++ = c;
                 return;
             }
         }
         if (dist == 0) {
-            ap_putbit(st, 0);
+            AP_PUTBIT(st, 0);
             *st->dst++ = c;
             return;
         }
-        ap_putbit(st, 1);
-        ap_putbit(st, 1);
-        ap_putbit(st, 1);
-        ap_putbit(st, (dist & 8u) != 0u);
-        ap_putbit(st, (dist & 4u) != 0u);
-        ap_putbit(st, (dist & 2u) != 0u);
-        ap_putbit(st, (dist & 1u) != 0u);
+        AP_PUTBIT(st, 1);
+        AP_PUTBIT(st, 1);
+        AP_PUTBIT(st, 1);
+        AP_PUTBIT(st, (dist & 8u) != 0u);
+        AP_PUTBIT(st, (dist & 4u) != 0u);
+        AP_PUTBIT(st, (dist & 2u) != 0u);
+        AP_PUTBIT(st, (dist & 1u) != 0u);
     }
 }
 
@@ -277,15 +283,15 @@ static void ap_encode_match(ap_state *st, unsigned int offset,
 {
     if (st->mode != 0) {
         if (offset < 0x80u && length < 4u) {
-            ap_putbit(st, 1);
-            ap_putbit(st, 1);
-            ap_putbit(st, 0);
+            AP_PUTBIT(st, 1);
+            AP_PUTBIT(st, 1);
+            AP_PUTBIT(st, 0);
             *st->dst++ = (unsigned char)((offset << 1) | (length & 1u));
             st->last_off = offset;
             return;
         }
-        ap_putbit(st, 1);
-        ap_putbit(st, 0);
+        AP_PUTBIT(st, 1);
+        AP_PUTBIT(st, 0);
         ap_putgamma(st, (offset >> 8) + 2u);
         *st->dst++ = (unsigned char)offset;
         st->last_off = offset;
@@ -305,19 +311,19 @@ static void ap_encode_match(ap_state *st, unsigned int offset,
 
     st->mode = 1;
     if (offset < 0x80u && length < 4u && offset != st->last_off) {
-        ap_putbit(st, 1);
-        ap_putbit(st, 1);
-        ap_putbit(st, 0);
+        AP_PUTBIT(st, 1);
+        AP_PUTBIT(st, 1);
+        AP_PUTBIT(st, 0);
         *st->dst++ = (unsigned char)((offset << 1) | (length & 1u));
         st->last_off = offset;
         return;
     }
 
-    ap_putbit(st, 1);
-    ap_putbit(st, 0);
+    AP_PUTBIT(st, 1);
+    AP_PUTBIT(st, 0);
     if (offset == st->last_off) {
-        ap_putbit(st, 0);
-        ap_putbit(st, 0);
+        AP_PUTBIT(st, 0);
+        AP_PUTBIT(st, 0);
     } else {
         ap_putgamma(st, (offset >> 8) + 3u);
         *st->dst++ = (unsigned char)offset;
@@ -351,31 +357,39 @@ static void ap_find_match(ap_state *st, ap_match *out,
     unsigned int i;
     const unsigned char *cand;
 
-    while (st->insert_pos < cur) {
-        unsigned int p = st->pos;
-        unsigned int idx;
-        unsigned char b0;
-        unsigned char b1;
+    {
+        unsigned int pos = st->pos;
+        unsigned int floor_pos = st->floor_pos;
+        const unsigned char *ip = st->insert_pos;
+        unsigned int *nxt = st->next;
 
-        if (p + 92160u <= p) {
-            idx = 0;
-        } else if (p <= st->floor_pos) {
-            idx = p - st->floor_pos + 92160u;
-        } else {
-            idx = p - st->floor_pos;
+        while (ip < cur) {
+            unsigned int idx;
+            unsigned int *row;
+            unsigned int b1;
+
+            if (pos + 92160u <= pos) {
+                idx = 0;
+            } else if (pos <= floor_pos) {
+                idx = pos - floor_pos + 92160u;
+            } else {
+                idx = pos - floor_pos;
+            }
+
+            row = st->head[*ip];
+            b1 = ip[1];
+            nxt[idx] = row[b1];
+            row[b1] = pos;
+
+            ++pos;
+            ++ip;
+            if (pos - floor_pos > 92160u) {
+                floor_pos = pos - 1u;
+            }
         }
-
-        b0 = *st->insert_pos;
-        b1 = st->insert_pos[1];
-        st->next[idx] = st->head[b0][b1];
-        st->head[b0][b1] = st->pos;
-
-        p = st->pos + 1u;
-        ++st->insert_pos;
-        st->pos = p;
-        if (p - st->floor_pos > 92160u) {
-            st->floor_pos = p - 1u;
-        }
+        st->pos = pos;
+        st->floor_pos = floor_pos;
+        st->insert_pos = ip;
     }
 
     if (max_length > 0x16700u) {
@@ -924,9 +938,9 @@ L_147:
         ++st->src;
     }
 
-    ap_putbit(st, 1);
-    ap_putbit(st, 1);
-    ap_putbit(st, 0);
+    AP_PUTBIT(st, 1);
+    AP_PUTBIT(st, 1);
+    AP_PUTBIT(st, 0);
     *st->dst = 0;
     st->dst++;
     *st->tag = (unsigned char)(*st->tag << (st->bitcount - 1u));
@@ -948,72 +962,127 @@ L_fail:
 /* Decompression helpers                                                 */
 /* --------------------------------------------------------------------- */
 
-static int ap_getbit(const unsigned char **psrc, unsigned char *ptag)
-{
-    unsigned char tag = *ptag;
-    unsigned int cf = (unsigned int)tag >> 7;
-    unsigned char v = (unsigned char)(tag << 1);
+#define AP_GETBIT(result) do { \
+    unsigned int ap_cf_ = tag >> 7; \
+    tag = (tag << 1) & 0xFFu; \
+    if (tag == 0) { \
+        unsigned int ap_b_ = *src++; \
+        tag = (2u * ap_b_ + 1u) & 0xFFu; \
+        ap_cf_ = ap_b_ >> 7; \
+    } \
+    (result) = ap_cf_; \
+} while (0)
 
-    if (v == 0) {
-        unsigned int b = *(*psrc)++;
-        v = (unsigned char)(2u * b + 1u);
-        cf = b >> 7;
-    }
-    *ptag = v;
-    return (int)cf;
-}
+#define AP_GETGAMMA(result) do { \
+    unsigned int ap_gv_ = 1u; \
+    unsigned int ap_gb_; \
+    for (;;) { \
+        AP_GETBIT(ap_gb_); \
+        ap_gv_ = (ap_gv_ << 1) + ap_gb_; \
+        AP_GETBIT(ap_gb_); \
+        if (!ap_gb_) { \
+            break; \
+        } \
+    } \
+    (result) = ap_gv_; \
+} while (0)
 
-static unsigned int ap_getgamma(const unsigned char **psrc,
-                                unsigned char *ptag)
-{
-    unsigned int v = 1u;
-    do {
-        v = (v << 1) + (unsigned int)ap_getbit(psrc, ptag);
-    } while (ap_getbit(psrc, ptag));
-    return v;
-}
-
-static void ap_copy_match(unsigned char *dst, unsigned int offset,
-                          unsigned int len)
-{
-    unsigned int i;
-    for (i = 0; i < len; ++i) {
-        dst[i] = dst[i - offset];
-    }
-}
+#define AP_COPY_MATCH(dstptr, offset, length) do { \
+    unsigned char *ap_cd_ = (dstptr); \
+    unsigned int ap_co_ = (offset); \
+    unsigned int ap_cl_ = (length); \
+    if (ap_co_ == 0u) { \
+        ap_cd_ += ap_cl_; \
+        ap_cl_ = 0u; \
+    } else if (ap_co_ >= 16u) { \
+        while (ap_cl_ >= 16u) { \
+            const unsigned char *ap_cs_ = ap_cd_ - ap_co_; \
+            *(unsigned int *)(void *)(ap_cd_ + 0) = *(const unsigned int *)(const void *)(ap_cs_ + 0); \
+            *(unsigned int *)(void *)(ap_cd_ + 4) = *(const unsigned int *)(const void *)(ap_cs_ + 4); \
+            *(unsigned int *)(void *)(ap_cd_ + 8) = *(const unsigned int *)(const void *)(ap_cs_ + 8); \
+            *(unsigned int *)(void *)(ap_cd_ + 12) = *(const unsigned int *)(const void *)(ap_cs_ + 12); \
+            ap_cd_ += 16u; \
+            ap_cl_ -= 16u; \
+        } \
+        while (ap_cl_ >= 4u) { \
+            *(unsigned int *)(void *)ap_cd_ = *(const unsigned int *)(const void *)(ap_cd_ - ap_co_); \
+            ap_cd_ += 4u; \
+            ap_cl_ -= 4u; \
+        } \
+    } else if (ap_co_ >= 8u) { \
+        while (ap_cl_ >= 8u) { \
+            const unsigned char *ap_cs_ = ap_cd_ - ap_co_; \
+            *(unsigned int *)(void *)(ap_cd_ + 0) = *(const unsigned int *)(const void *)(ap_cs_ + 0); \
+            *(unsigned int *)(void *)(ap_cd_ + 4) = *(const unsigned int *)(const void *)(ap_cs_ + 4); \
+            ap_cd_ += 8u; \
+            ap_cl_ -= 8u; \
+        } \
+        while (ap_cl_ >= 4u) { \
+            *(unsigned int *)(void *)ap_cd_ = *(const unsigned int *)(const void *)(ap_cd_ - ap_co_); \
+            ap_cd_ += 4u; \
+            ap_cl_ -= 4u; \
+        } \
+    } else if (ap_co_ >= 4u) { \
+        while (ap_cl_ >= 4u) { \
+            *(unsigned int *)(void *)ap_cd_ = *(const unsigned int *)(const void *)(ap_cd_ - ap_co_); \
+            ap_cd_ += 4u; \
+            ap_cl_ -= 4u; \
+        } \
+    } \
+    if (ap_co_ >= 4u) { \
+        while (ap_cl_ != 0u) { \
+            *ap_cd_ = *(ap_cd_ - ap_co_); \
+            ++ap_cd_; \
+            --ap_cl_; \
+        } \
+    } else { \
+        while (ap_cl_ != 0u) { \
+            *ap_cd_ = *(ap_cd_ - ap_co_); \
+            ++ap_cd_; \
+            --ap_cl_; \
+        } \
+    } \
+    (dstptr) = ap_cd_; \
+} while (0)
 
 static unsigned int ap_depack_core(const void *source, void *destination)
 {
     const unsigned char *src = (const unsigned char *)source;
     unsigned char *dst = (unsigned char *)destination;
-    unsigned char tag = 0x80;
+    unsigned int tag = 0x80u;
     unsigned int last = 0;
     unsigned int last_off = 0xFFFFFFFFu;
+    unsigned int bit;
+    unsigned int v;
 
     *dst++ = *src++;
     last = 2u;
 
     for (;;) {
-        if (!ap_getbit(&src, &tag)) {
+        AP_GETBIT(bit);
+        if (!bit) {
             *dst++ = *src++;
             last = 2u;
             continue;
         }
 
-        if (!ap_getbit(&src, &tag)) {
-            unsigned int len = ap_getgamma(&src, &tag) - last;
-            if (len == 0u) {
-                len = ap_getgamma(&src, &tag);
-                ap_copy_match(dst, last_off, len);
-                dst += len;
+        AP_GETBIT(bit);
+        if (!bit) {
+            AP_GETGAMMA(v);
+            v -= last;
+            if (v == 0u) {
+                unsigned int len;
+                AP_GETGAMMA(len);
+                AP_COPY_MATCH(dst, last_off, len);
                 last = 1u;
                 continue;
             }
 
             {
-                unsigned int offset = ((len - 1u) << 8) |
+                unsigned int offset = ((v - 1u) << 8) |
                                       (unsigned int)*src++;
-                unsigned int mlen = ap_getgamma(&src, &tag);
+                unsigned int mlen;
+                AP_GETGAMMA(mlen);
                 if (offset >= 0x7D00u) {
                     mlen += 2u;
                 } else if (offset >= 0x500u) {
@@ -1022,14 +1091,14 @@ static unsigned int ap_depack_core(const void *source, void *destination)
                     mlen += 2u;
                 }
                 last_off = offset;
-                ap_copy_match(dst, offset, mlen);
-                dst += mlen;
+                AP_COPY_MATCH(dst, offset, mlen);
                 last = 1u;
             }
             continue;
         }
 
-        if (!ap_getbit(&src, &tag)) {
+        AP_GETBIT(bit);
+        if (!bit) {
             unsigned int b = (unsigned int)*src++;
             unsigned int offset = b >> 1;
             if (offset == 0u) {
@@ -1038,8 +1107,7 @@ static unsigned int ap_depack_core(const void *source, void *destination)
             {
                 unsigned int len = 2u + (b & 1u);
                 last_off = offset;
-                ap_copy_match(dst, offset, len);
-                dst += len;
+                AP_COPY_MATCH(dst, offset, len);
                 last = 1u;
             }
             continue;
@@ -1050,7 +1118,9 @@ static unsigned int ap_depack_core(const void *source, void *destination)
             unsigned int k;
             last = 2u;
             for (k = 0; k < 4u; ++k) {
-                val = (val << 1) + (unsigned int)ap_getbit(&src, &tag);
+                unsigned int bb;
+                AP_GETBIT(bb);
+                val = (val << 1) + bb;
             }
             if (val == 0u) {
                 *dst++ = 0;
@@ -1064,66 +1134,45 @@ static unsigned int ap_depack_core(const void *source, void *destination)
     return (unsigned int)(dst - (unsigned char *)destination);
 }
 
+#undef AP_GETBIT
+#undef AP_GETGAMMA
+
 /* --------------------------------------------------------------------- */
 /* Safe decompression                                                    */
 /* --------------------------------------------------------------------- */
 
-struct ap_safe_bits {
-    const unsigned char **psrc;
-    unsigned int *prem;
-    unsigned char *ptag;
-};
+#define AP_SGETBIT(result) do { \
+    unsigned int ap_cf_ = tag >> 7; \
+    tag = (tag << 1) & 0xFFu; \
+    if (tag == 0) { \
+        unsigned int ap_b_; \
+        if (src_rem == 0u) { \
+            return (unsigned int)APLIB_ERROR; \
+        } \
+        --src_rem; \
+        ap_b_ = *src++; \
+        tag = (2u * ap_b_ + 1u) & 0xFFu; \
+        ap_cf_ = ap_b_ >> 7; \
+    } \
+    (result) = ap_cf_; \
+} while (0)
 
-static int ap_safe_getbit(struct ap_safe_bits *b)
-{
-    unsigned char tag = *b->ptag;
-    unsigned int cf = (unsigned int)tag >> 7;
-    unsigned char v = (unsigned char)(tag << 1);
-
-    if (v == 0) {
-        unsigned int byte;
-        if (*b->prem == 0u) {
-            return -1;
-        }
-        --*b->prem;
-        byte = *(*b->psrc)++;
-        v = (unsigned char)(2u * byte + 1u);
-        cf = byte >> 7;
-    }
-    *b->ptag = v;
-    return (int)cf;
-}
-
-static int ap_safe_gamma(struct ap_safe_bits *b, unsigned int *pvalue,
-                         int *poverflow)
-{
-    unsigned int value = 1u;
-    unsigned int bit;
-    int sep;
-
-    for (;;) {
-        bit = (unsigned int)ap_safe_getbit(b);
-        if (bit == (unsigned int)-1) {
-            return -1;
-        }
-        if (value > (0xFFFFFFFFu - bit) / 2u) {
-            *poverflow = 1;
-            *pvalue = value;
-            return 0;
-        }
-        value = value * 2u + bit;
-        sep = ap_safe_getbit(b);
-        if (sep < 0) {
-            return -1;
-        }
-        if (!sep) {
-            break;
-        }
-    }
-    *poverflow = 0;
-    *pvalue = value;
-    return 0;
-}
+#define AP_SGAMMA(result) do { \
+    unsigned int ap_gv_ = 1u; \
+    unsigned int ap_gb_; \
+    for (;;) { \
+        AP_SGETBIT(ap_gb_); \
+        if (ap_gv_ & 0x80000000u) { \
+            return (unsigned int)APLIB_ERROR; \
+        } \
+        ap_gv_ = (ap_gv_ << 1) + ap_gb_; \
+        AP_SGETBIT(ap_gb_); \
+        if (!ap_gb_) { \
+            break; \
+        } \
+    } \
+    (result) = ap_gv_; \
+} while (0)
 
 static unsigned int ap_depack_safe(const void *source,
                                    unsigned int srclen,
@@ -1134,21 +1183,15 @@ static unsigned int ap_depack_safe(const void *source,
     unsigned char *dst = (unsigned char *)destination;
     unsigned int src_rem = srclen;
     unsigned int dst_rem = dstlen;
-    unsigned char tag = 0;
+    unsigned int tag = 0u;
     unsigned int last = 0u;
     unsigned int last_off = 0xFFFFFFFFu;
-    struct ap_safe_bits bits;
-    int overflow;
+    unsigned int bit;
     unsigned int value;
-    int bit;
 
     if (source == (const void *)0 || destination == (void *)0) {
         return (unsigned int)APLIB_ERROR;
     }
-
-    bits.psrc = &src;
-    bits.prem = &src_rem;
-    bits.ptag = &tag;
 
     for (;;) {
         if (src_rem == 0u) {
@@ -1166,24 +1209,13 @@ static unsigned int ap_depack_safe(const void *source,
         last = 2u;
 
         for (;;) {
-            bit = ap_safe_getbit(&bits);
-            if (bit < 0) {
-                return (unsigned int)APLIB_ERROR;
-            }
+            AP_SGETBIT(bit);
             if (!bit) {
                 break;
             }
-            bit = ap_safe_getbit(&bits);
-            if (bit < 0) {
-                return (unsigned int)APLIB_ERROR;
-            }
+            AP_SGETBIT(bit);
             if (!bit) {
-                if (ap_safe_gamma(&bits, &value, &overflow) < 0) {
-                    return (unsigned int)APLIB_ERROR;
-                }
-                if (overflow) {
-                    return (unsigned int)APLIB_ERROR;
-                }
+                AP_SGAMMA(value);
                 {
                     unsigned int diff = value - last;
                     last = 1u;
@@ -1200,12 +1232,7 @@ static unsigned int ap_depack_safe(const void *source,
                         --src_rem;
                         offset = (off_hi << 8) | (unsigned int)*src++;
                         last_off = offset;
-                        if (ap_safe_gamma(&bits, &length, &overflow) < 0) {
-                            return (unsigned int)APLIB_ERROR;
-                        }
-                        if (overflow) {
-                            return (unsigned int)APLIB_ERROR;
-                        }
+                        AP_SGAMMA(length);
                         if (offset < 0x80u) {
                             length += 2u;
                         } else if (offset >= 0x7D00u) {
@@ -1221,17 +1248,11 @@ static unsigned int ap_depack_safe(const void *source,
                             return (unsigned int)APLIB_ERROR;
                         }
                         dst_rem -= length;
-                        ap_copy_match(dst, offset, length);
-                        dst += length;
+                        AP_COPY_MATCH(dst, offset, length);
                         continue;
                     } else {
                         unsigned int length;
-                        if (ap_safe_gamma(&bits, &length, &overflow) < 0) {
-                            return (unsigned int)APLIB_ERROR;
-                        }
-                        if (overflow) {
-                            return (unsigned int)APLIB_ERROR;
-                        }
+                        AP_SGAMMA(length);
                         if (last_off > (unsigned int)(dst -
                                       (unsigned char *)destination)) {
                             return (unsigned int)APLIB_ERROR;
@@ -1240,26 +1261,20 @@ static unsigned int ap_depack_safe(const void *source,
                             return (unsigned int)APLIB_ERROR;
                         }
                         dst_rem -= length;
-                        ap_copy_match(dst, last_off, length);
-                        dst += length;
+                        AP_COPY_MATCH(dst, last_off, length);
                         continue;
                     }
                 }
             } else {
-                bit = ap_safe_getbit(&bits);
-                if (bit < 0) {
-                    return (unsigned int)APLIB_ERROR;
-                }
+                AP_SGETBIT(bit);
                 if (bit) {
                     unsigned int val = 0;
                     unsigned int k;
                     unsigned char out;
                     for (k = 0; k < 4u; ++k) {
-                        bit = ap_safe_getbit(&bits);
-                        if (bit < 0) {
-                            return (unsigned int)APLIB_ERROR;
-                        }
-                        val = (val << 1) + (unsigned int)bit;
+                        unsigned int bb;
+                        AP_SGETBIT(bb);
+                        val = (val << 1) + bb;
                     }
                     if (val != 0u) {
                         if (val > (unsigned int)(dst -
@@ -1300,14 +1315,17 @@ static unsigned int ap_depack_safe(const void *source,
                         return (unsigned int)APLIB_ERROR;
                     }
                     dst_rem -= length;
-                    ap_copy_match(dst, offset, length);
-                    dst += length;
+                    AP_COPY_MATCH(dst, offset, length);
                     last = 1u;
                 }
             }
         }
     }
 }
+
+#undef AP_SGETBIT
+#undef AP_SGAMMA
+#undef AP_COPY_MATCH
 
 /* --------------------------------------------------------------------- */
 /* Public API                                                            */
