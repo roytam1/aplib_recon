@@ -10,10 +10,16 @@
 
 #include <stddef.h>
 
+#ifdef AP_STANDALONE
+# define AP_CALL __cdecl
+#else
+# define AP_CALL __stdcall
+#endif
+
 #define APLIB_ERROR (-1)
 
-typedef int (__stdcall *ap_callback)(unsigned int, unsigned int,
-                                     unsigned int, void *);
+typedef int (AP_CALL *ap_callback)(unsigned int, unsigned int,
+                                   unsigned int, void *);
 
 /* --------------------------------------------------------------------- */
 /* Tables                                                                */
@@ -1341,18 +1347,18 @@ static unsigned int ap_depack_safe(const void *source,
 /* Public API                                                            */
 /* --------------------------------------------------------------------- */
 
-unsigned int __stdcall aP_workmem_size(unsigned int inputsize)
+unsigned int AP_CALL aP_workmem_size(unsigned int inputsize)
 {
     (void)inputsize;
     return 655360u;
 }
 
-unsigned int __stdcall aP_max_packed_size(unsigned int inputsize)
+unsigned int AP_CALL aP_max_packed_size(unsigned int inputsize)
 {
     return (inputsize >> 3) + inputsize + 64u;
 }
 
-unsigned int __stdcall aP_pack(const void *source,
+unsigned int AP_CALL aP_pack(const void *source,
                                void *destination,
                                unsigned int length,
                                void *workmem,
@@ -1368,18 +1374,18 @@ unsigned int __stdcall aP_pack(const void *source,
                             workmem, callback, cbparam);
 }
 
-unsigned int __stdcall aP_depack_asm(const void *source, void *destination)
+unsigned int AP_CALL aP_depack_asm(const void *source, void *destination)
 {
     return ap_depack_core(source, destination);
 }
 
-unsigned int __stdcall aP_depack_asm_fast(const void *source,
+unsigned int AP_CALL aP_depack_asm_fast(const void *source,
                                           void *destination)
 {
     return ap_depack_core(source, destination);
 }
 
-unsigned int __stdcall aP_depack_asm_safe(const void *source,
+unsigned int AP_CALL aP_depack_asm_safe(const void *source,
                                           unsigned int srclen,
                                           void *destination,
                                           unsigned int dstlen)
@@ -1387,7 +1393,7 @@ unsigned int __stdcall aP_depack_asm_safe(const void *source,
     return ap_depack_safe(source, srclen, destination, dstlen);
 }
 
-unsigned int __stdcall aP_crc32(const void *source, unsigned int length)
+unsigned int AP_CALL aP_crc32(const void *source, unsigned int length)
 {
     const unsigned char *p = (const unsigned char *)source;
     unsigned int crc;
@@ -1403,7 +1409,7 @@ unsigned int __stdcall aP_crc32(const void *source, unsigned int length)
     return ~crc;
 }
 
-unsigned int __stdcall aPsafe_pack(const void *source,
+unsigned int AP_CALL aPsafe_pack(const void *source,
                                    void *destination,
                                    unsigned int length,
                                    void *workmem,
@@ -1433,7 +1439,7 @@ unsigned int __stdcall aPsafe_pack(const void *source,
     return packed + 24u;
 }
 
-unsigned int __stdcall aPsafe_check(const void *source)
+unsigned int AP_CALL aPsafe_check(const void *source)
 {
     const unsigned int *h = (const unsigned int *)source;
 
@@ -1445,7 +1451,7 @@ unsigned int __stdcall aPsafe_check(const void *source)
     return (unsigned int)APLIB_ERROR;
 }
 
-unsigned int __stdcall aPsafe_get_orig_size(const void *source)
+unsigned int AP_CALL aPsafe_get_orig_size(const void *source)
 {
     const unsigned int *h = (const unsigned int *)source;
 
@@ -1455,7 +1461,7 @@ unsigned int __stdcall aPsafe_get_orig_size(const void *source)
     return (unsigned int)APLIB_ERROR;
 }
 
-unsigned int __stdcall aPsafe_depack(const void *source,
+unsigned int AP_CALL aPsafe_depack(const void *source,
                                      unsigned int srclen,
                                      void *destination,
                                      unsigned int dstlen)
@@ -1505,7 +1511,7 @@ unsigned int __stdcall aPsafe_depack(const void *source,
     return result;
 }
 
-int __stdcall DllEntryPoint(void *hinstDLL, unsigned int fdwReason,
+int AP_CALL DllEntryPoint(void *hinstDLL, unsigned int fdwReason,
                             void *lpReserved)
 {
     (void)hinstDLL;

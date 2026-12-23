@@ -12,8 +12,10 @@ Reconstructed C89 source for the 32-bit Windows `aplib.dll` from:
 
 - `aplib.c` - complete C89 implementation of all exported functions
 - `aplib.def` - exports both `_name` and `_name@N` symbols, matching the original DLL
-- `build.bat` - MSVC6 build script
+- `build.bat` - MSVC6 DLL build script
+- `build_appack.bat` - MSVC6 standalone `appack.exe` build script
 - `rebuilt/aplib.dll` - DLL produced by `build.bat`
+- `appack.exe` - standalone compressor/decompressor produced by `build_appack.bat`
 
 ## Build
 
@@ -25,6 +27,16 @@ build.bat
 
 This invokes MSVC6 (`VCVARS32.BAT`), compiles `aplib.c`, and links
 `rebuilt\aplib.dll` without CRT dependencies.
+
+To build the standalone example application instead:
+
+```bat
+build_appack.bat
+```
+
+This compiles `appack.c` and `aplib.c` together as a static executable with the
+`AP_STANDALONE` switch (which selects `__cdecl` to match `aplib.h`). The
+resulting `appack.exe` depends only on `KERNEL32.dll`.
 
 ## Implementation notes
 
