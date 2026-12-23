@@ -1,4 +1,4 @@
-# aPLib 0.44 DLL reconstruction
+# aPLib 1.1.1 DLL reconstruction
 
 Reconstructed C89 source for the 32-bit Windows `aplib.dll` from:
 
@@ -47,10 +47,13 @@ resulting `appack.exe` depends only on `KERNEL32.dll`.
   - `aP_depack_asm`, `aP_depack_asm_fast`, `aP_depack_asm_safe`
   - `aP_crc32`
   - `aPsafe_pack`, `aPsafe_check`, `aPsafe_get_orig_size`, `aPsafe_depack`
-- The compressor includes the embedded 256-byte copyright/integrity block and
-  its checksum verification from the original binary.
+- Compression uses the same match finder and bitstream format as 1.1.1, with
+  the progress callback invoked every 4096 main-loop iterations.
+- The 0.44 embedded copyright/integrity checksum block was removed in 1.1.1.
+- `aPsafe_check` rejects a null source pointer.
+- Safe decompression initializes the last offset (`R0`) to `-1`, matching 1.1.1.
 - Compression, decompression, safe header handling, CRC32, callbacks, and error
-  paths match the original DLL.
+  paths match the 1.1.1 DLL.
 
 ## Verification
 
